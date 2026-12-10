@@ -1,0 +1,64 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Users can read their own profile; role escalation from clients is blocked.
+    match /users/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow create: if isSignedIn() &&
+        request.auth.uid == userId &&
+        request.resource.data.role == 'user';
+      allow update: if isSignedIn() &&
+        request.auth.uid == userId &&
+        request.resource.data.role == resource.data.role;
+      allow delete: if false;
+    }
+
+    // Items contain private contactValue, exactSpot, and identifyingCharacteristics.
+    // All public reads must go through the backend API so sanitization & redaction apply.
+    match /items/{itemId} {
+      allow read: if isSignedIn() &&
+        (resource.data.reporterId == request.auth.uid || isAdmin());
+      allow write: if false; // Managed strictly via verified Express Admin SDK API
+    }
+
+    match /matches/{matchId} {
+      allow read: if isSignedIn() && (
+        resource.data.lostReporterId == request.auth.uid ||
+        resource.data.foundReporterId == request.auth.uid ||
+        isAdmin()
+      );
+      allow write: if false;
+    }
+
+    // Private verification answers must never be read by unauthorized users.
+    match /claims/{claimId} {
+      allow read: if isSignedIn() &&
+        (resource.data.claimantId == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() &&
+        resource.data.userId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow create, delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+  }
+}

@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build outputs
+dist/
+**/dist/
+build/
+coverage/
+.vite/
+test-results/
+playwright-report/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*service-account*.json
+firebase-adminsdk*.json
+secrets/
+
+# Logs & OS
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Datasets & uploads
+uploads/
+datasets/
+*.csv
+*.zip
+
+# Firebase local emulator cache
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
