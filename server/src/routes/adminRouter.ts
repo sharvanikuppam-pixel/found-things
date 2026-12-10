@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Router, type RequestHandler } from 'express';
+import { z } from 'zod';
 import {
   adminClaimQuerySchema,
   idParamSchema,
@@ -51,9 +52,14 @@ export function createAdminRouter(deps: {
     }
   });
 
-  router.get('/admin/items', async (_req, res, next) => {
+  const adminItemsQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(500).default(100),
+  });
+
+  router.get('/admin/items', async (req, res, next) => {
     try {
-      const items = await store.listItems({ limit: 500 });
+      const query = adminItemsQuerySchema.parse(req.query);
+      const items = await store.listItems({ limit: query.limit });
       res.json({ items });
     } catch (err) {
       next(err);

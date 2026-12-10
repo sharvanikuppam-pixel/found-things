@@ -135,7 +135,11 @@ export function DashboardPage() {
       </div>
 
       {loading ? (
-        <div className="mt-8 space-y-4" role="status">
+        <div
+          className="mt-8 space-y-4"
+          role="status"
+          aria-label="Loading personal workspace"
+        >
           {[1, 2].map((i) => (
             <div key={i} className="h-40 animate-pulse rounded-2xl bg-slate-200" />
           ))}

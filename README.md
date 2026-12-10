@@ -32,18 +32,32 @@ An AI-powered Lost & Found recovery platform built with **React + Vite + Tailwin
 
 ## Testing & Production Build
 
-- Run all automated tests (Vitest + Supertest + React Testing Library):
+- Verify Firebase & Gemini environment configuration safely:
+  ```bash
+  npm run verify:firebase
+  ```
+- Run all automated tests (Vitest + Supertest + React Testing Library) and coverage:
   ```bash
   npm test
+  npm run test:coverage
   ```
-- Typecheck all workspaces:
+- Run Playwright end-to-end & Chromium WCAG 2.2 AA (`axe-core`) tests:
   ```bash
+  npm run test:e2e
+  ```
+- Typecheck and lint all workspaces:
+  ```bash
+  npm run lint
   npm run typecheck
   ```
 - Build production bundles (`shared/dist`, `server/dist`, `client/dist`):
   ```bash
   npm run build
   ```
+
+Health & readiness endpoints:
+- `GET /health` — Cloud Run startup/liveness check (`200 OK`) with non-secret integration flags.
+- `GET /health/ready` — Strict readiness probe (`200 OK` only when Firestore, Auth, Storage, Gemini, and env parity are all ready; `503` otherwise).
 
 ## Cloud Run Deployment
 

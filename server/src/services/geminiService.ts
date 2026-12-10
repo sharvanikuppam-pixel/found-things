@@ -214,7 +214,12 @@ export class GeminiAiAnalyzer implements AiAnalyzer {
         response = await runWithTimeout();
       } catch (firstErr) {
         const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
-        if (msg.includes('503') || msg.includes('UNAVAILABLE')) {
+        const isTransient =
+          msg.includes('503') ||
+          msg.includes('429') ||
+          msg.includes('UNAVAILABLE') ||
+          msg.includes('RESOURCE_EXHAUSTED');
+        if (isTransient) {
           await new Promise((r) => setTimeout(r, 1200));
           response = await runWithTimeout();
         } else {

@@ -28,6 +28,7 @@ export function BrowseItemsPage() {
   const [typeFilter, setTypeFilter] = useState<'all' | 'lost' | 'found'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [claimTarget, setClaimTarget] = useState<PublicItemReport | null>(null);
 
   const resetPagination = () => {
@@ -36,6 +37,13 @@ export function BrowseItemsPage() {
     setCurrentCursor(undefined);
   };
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
   const loadItems = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -43,7 +51,7 @@ export function BrowseItemsPage() {
       const res = await api.listItems({
         type: typeFilter === 'all' ? undefined : typeFilter,
         category: categoryFilter || undefined,
-        search: searchQuery.trim() || undefined,
+        search: debouncedSearch || undefined,
         cursor: currentCursor,
         page,
         limit: PAGE_SIZE,
@@ -59,7 +67,7 @@ export function BrowseItemsPage() {
     } finally {
       setLoading(false);
     }
-  }, [typeFilter, categoryFilter, searchQuery, currentCursor, page]);
+  }, [typeFilter, categoryFilter, debouncedSearch, currentCursor, page]);
 
   useEffect(() => {
     void loadItems();
@@ -68,7 +76,7 @@ export function BrowseItemsPage() {
   const handleSearchSubmit = (e: FormEvent) => {
     e.preventDefault();
     resetPagination();
-    void loadItems();
+    setDebouncedSearch(searchQuery.trim());
   };
 
   const handleRequestClaim = useCallback(
@@ -183,7 +191,11 @@ export function BrowseItemsPage() {
       )}
 
       {loading ? (
-        <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3" role="status">
+        <div
+          className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3"
+          role="status"
+          aria-label="Loading lost and found reports"
+        >
           {[1, 2, 3, 4, 5, 6].map((n) => (
             <div key={n} className="h-80 animate-pulse rounded-2xl bg-slate-200" />
           ))}

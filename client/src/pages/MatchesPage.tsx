@@ -174,7 +174,11 @@ export function MatchesPage() {
       )}
 
       {loading ? (
-        <div className="mt-8 space-y-4" role="status">
+        <div
+          className="mt-8 space-y-4"
+          role="status"
+          aria-label="Loading potential matches"
+        >
           {[1, 2].map((i) => (
             <div key={i} className="h-64 animate-pulse rounded-2xl bg-slate-200" />
           ))}

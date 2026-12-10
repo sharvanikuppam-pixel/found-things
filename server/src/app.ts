@@ -181,11 +181,11 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
       });
 
   // Cloud Run Health Check & Safe Non-Secret Diagnostics
-  app.get('/health', (_req, res) => {
+  const buildHealthPayload = () => {
     const firebaseConfigured = store.isConfigured() && verifier.isConfigured();
     const configCheck = validateConfiguration(config);
 
-    res.status(200).json({
+    return {
       status: 'ok',
       service: 'lost-and-found-detective',
       timestamp: new Date().toISOString(),
@@ -216,7 +216,16 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
         overallReady:
           firebaseConfigured && ai.isConfigured() && configCheck.firebaseEnvConsistent,
       },
-    });
+    };
+  };
+
+  app.get('/health', (_req, res) => {
+    res.status(200).json(buildHealthPayload());
+  });
+
+  app.get('/health/ready', (_req, res) => {
+    const payload = buildHealthPayload();
+    res.status(payload.diagnostics.overallReady ? 200 : 503).json(payload);
   });
 
   app.use('/api', apiLimiter);

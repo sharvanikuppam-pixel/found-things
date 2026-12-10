@@ -1,8 +1,10 @@
-import type { Response } from 'express';
 import { describe, expect, it, vi } from 'vitest';
+import type { Auth } from 'firebase-admin/auth';
+import type { Response } from 'express';
 import { loadConfig } from '../config/env';
 import { InMemoryDataStore } from '../test/inMemoryStore';
 import {
+  FirebaseTokenVerifier,
   createAuthMiddleware,
   type AuthenticatedRequest,
   type TokenVerifier,
@@ -99,16 +101,53 @@ describe('Auth & Authorization Middleware', () => {
     expect(anonReq.user).toBeUndefined();
     expect(next1).toHaveBeenCalledWith();
 
-    const badReq = { headers: { authorization: 'Bearer expired' } } as AuthenticatedRequest;
-    const next2 = vi.fn();
-    await optionalAuth(badReq, mockResponse(), next2);
-    expect(badReq.user).toBeUndefined();
-    expect(next2).toHaveBeenCalledWith();
+    const expiredReq = {
+      headers: { authorization: 'Bearer expired-jwt' },
+    } as AuthenticatedRequest;
+    const nextExpired = vi.fn();
+    await optionalAuth(expiredReq, mockResponse(), nextExpired);
+    expect(expiredReq.user).toBeUndefined();
+    expect(nextExpired).toHaveBeenCalledWith();
 
-    const goodReq = { headers: { authorization: 'Bearer good' } } as AuthenticatedRequest;
-    const next3 = vi.fn();
-    await optionalAuth(goodReq, mockResponse(), next3);
-    expect(goodReq.user?.uid).toBe('u1');
-    expect(next3).toHaveBeenCalledWith();
+    const authedReq = {
+      headers: { authorization: 'Bearer good' },
+    } as AuthenticatedRequest;
+    const next2 = vi.fn();
+    await optionalAuth(authedReq, mockResponse(), next2);
+    expect(authedReq.user?.uid).toBe('u1');
+    expect(next2).toHaveBeenCalledWith();
+  });
+
+  it('FirebaseTokenVerifier enforces configured auth, email presence, and checkRevoked', async () => {
+    const unconfigured = new FirebaseTokenVerifier(null);
+    expect(unconfigured.isConfigured()).toBe(false);
+    await expect(unconfigured.verifyIdToken('any')).rejects.toMatchObject({
+      statusCode: 503,
+      code: 'AUTH_UNAVAILABLE',
+    });
+
+    const verifyIdToken = vi
+      .fn()
+      .mockResolvedValueOnce({ uid: 'u-no-email' })
+      .mockResolvedValueOnce({
+        uid: 'u-verified',
+        email: 'Alice@Example.com',
+        name: 'Alice',
+      });
+    const verifier = new FirebaseTokenVerifier({ verifyIdToken } as unknown as Auth);
+    expect(verifier.isConfigured()).toBe(true);
+
+    await expect(verifier.verifyIdToken('no-email')).rejects.toMatchObject({
+      statusCode: 401,
+      code: 'EMAIL_REQUIRED',
+    });
+
+    const decoded = await verifier.verifyIdToken('good-token');
+    expect(decoded).toEqual({
+      uid: 'u-verified',
+      email: 'alice@example.com',
+      name: 'Alice',
+    });
+    expect(verifyIdToken).toHaveBeenCalledWith('good-token', true);
   });
 });

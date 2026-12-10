@@ -380,4 +380,129 @@ describe('FirestoreDataStore Unit Branches', () => {
     expect(await store.deleteItem('item-x')).toBe(false);
     vi.restoreAllMocks();
   });
+
+  it('covers user profiles, listing filters, match queries, claims CRUD, notifications, and audit logs', async () => {
+    const { db } = createFakeFirestore();
+    const store = new FirestoreDataStore(db);
+    const now = '2026-06-02T10:00:00.000Z';
+
+    // Users CRUD + admin query
+    expect(await store.getUser('missing-user')).toBeNull();
+    await store.upsertUser({
+      uid: 'u1',
+      email: 'u1@example.com',
+      displayName: 'User One',
+      role: 'user',
+      createdAt: now,
+      updatedAt: now,
+    });
+    await store.upsertUser({
+      uid: 'u-admin',
+      email: 'admin@example.com',
+      displayName: 'Admin',
+      role: 'admin',
+      createdAt: now,
+      updatedAt: now,
+    });
+    expect((await store.getUser('u1'))?.displayName).toBe('User One');
+    expect((await store.listAdminUsers()).map((u) => u.uid)).toEqual(['u-admin']);
+
+    // Items create / get / filter list
+    const lost = makeItem({ id: 'lost-1', type: 'lost', reporterId: 'u1', status: 'active' });
+    const found = makeItem({ id: 'found-1', type: 'found', reporterId: 'u2', status: 'active' });
+    await store.createItem(lost);
+    await store.createItem(found);
+    expect(await store.getItem('missing')).toBeNull();
+    expect((await store.getItem('lost-1'))?.id).toBe('lost-1');
+    expect((await store.listItems({ type: 'lost', limit: 5 })).map((i) => i.id)).toEqual([
+      'lost-1',
+    ]);
+
+    // Matches upsert, deduplicated user list, status update, missing match & empty delete
+    const baseBreakdown = {
+      category: 1,
+      descriptionSimilarity: 0.9,
+      imageCharacteristics: 0.9,
+      color: 1,
+      brand: 1,
+      locationProximity: 0.8,
+      timeDifference: 0.9,
+    };
+    await store.upsertMatch({
+      id: 'lost-1__found-1',
+      lostItemId: 'lost-1',
+      foundItemId: 'found-1',
+      lostReporterId: 'u1',
+      foundReporterId: 'u1', // same reporter exercises deduplication map
+      score: 90,
+      confidenceLevel: 'high',
+      matchingCharacteristics: ['Category'],
+      differences: [],
+      explanation: 'High score',
+      disclaimer: 'Not proof',
+      dimensionScores: baseBreakdown,
+      status: 'potential',
+      createdAt: now,
+      updatedAt: now,
+    });
+    expect(await store.getMatch('missing-match')).toBeNull();
+    expect((await store.getMatch('lost-1__found-1'))?.score).toBe(90);
+    expect(await store.listMatchesForUser('u1')).toHaveLength(1);
+    expect(await store.listAllMatches(10)).toHaveLength(1);
+    expect(await store.updateMatchStatus('missing-match', 'approved')).toBeNull();
+    expect((await store.updateMatchStatus('lost-1__found-1', 'approved'))?.status).toBe(
+      'approved'
+    );
+    expect(await store.deleteMatchesForItem('unmatched-item')).toBe(0);
+
+    // Claims create, get, filter, update
+    await store.createClaim({
+      id: 'claim-1',
+      foundItemId: 'found-1',
+      claimantId: 'u1',
+      claimantName: 'User One',
+      claimantEmail: 'u1@example.com',
+      foundReporterId: 'u2',
+      privateVerificationDetails: 'Engraved initials A.B.',
+      status: 'pending',
+      createdAt: now,
+      updatedAt: now,
+    });
+    expect(await store.getClaim('missing-claim')).toBeNull();
+    expect((await store.getClaim('claim-1'))?.status).toBe('pending');
+    expect(await store.listClaimsForUser('u1')).toHaveLength(1);
+    expect(await store.listAllClaims('pending')).toHaveLength(1);
+    expect(await store.listAllClaims()).toHaveLength(1);
+    expect(await store.updateClaim('missing-claim', { status: 'approved' })).toBeNull();
+    expect((await store.updateClaim('claim-1', { status: 'approved' }))?.status).toBe(
+      'approved'
+    );
+
+    // Notifications & Audit logs
+    await store.createNotification({
+      id: 'notif-1',
+      userId: 'u1',
+      type: 'claim_approved',
+      title: 'Claim Approved',
+      message: 'Verified.',
+      read: false,
+      createdAt: now,
+    });
+    expect(await store.listNotificationsForUser('u1')).toHaveLength(1);
+    expect(await store.markNotificationRead('u1', 'missing-notif')).toBe(false);
+    expect(await store.markNotificationRead('u1', 'notif-1')).toBe(true);
+
+    await store.createAuditLog({
+      id: 'audit-1',
+      actorId: 'u-admin',
+      actorEmail: 'admin@example.com',
+      actorRole: 'admin',
+      action: 'claim_approved',
+      targetType: 'claim',
+      targetId: 'claim-1',
+      details: { note: 'Verified' },
+      createdAt: now,
+    });
+    expect((await store.listAuditLogs(10)).map((l) => l.id)).toEqual(['audit-1']);
+  });
 });

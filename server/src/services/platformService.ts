@@ -180,23 +180,33 @@ export class PlatformService {
       updatedAt: now,
     };
 
-    await this.deps.store.createItem(item);
+    try {
+      await this.deps.store.createItem(item);
 
-    await this.deps.store.createAuditLog({
-      id: crypto.randomUUID(),
-      actorId: user.uid,
-      actorEmail: user.email,
-      actorRole: user.role,
-      action: `item_${input.type}_reported`,
-      targetType: 'item',
-      targetId: item.id,
-      details: {
-        category: item.category,
-        aiAnalysisStatus: item.aiAnalysisStatus,
-        isSensitiveOrValuable: item.isSensitiveOrValuable,
-      },
-      createdAt: now,
-    });
+      await this.deps.store.createAuditLog({
+        id: crypto.randomUUID(),
+        actorId: user.uid,
+        actorEmail: user.email,
+        actorRole: user.role,
+        action: `item_${input.type}_reported`,
+        targetType: 'item',
+        targetId: item.id,
+        details: {
+          category: item.category,
+          aiAnalysisStatus: item.aiAnalysisStatus,
+          isSensitiveOrValuable: item.isSensitiveOrValuable,
+        },
+        createdAt: now,
+      });
+    } catch (err) {
+      // Prevent orphaned Firebase Storage blobs if Firestore persistence fails
+      if (imageStoragePath) {
+        await this.deps.storage
+          .deleteItemImage(imageStoragePath)
+          .catch(() => undefined);
+      }
+      throw err;
+    }
 
     // Run MatchingAgent
     const matchingResult = await this.matchingAgent.runForItem(item);

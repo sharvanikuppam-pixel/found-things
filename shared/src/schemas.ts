@@ -49,7 +49,7 @@ export const itemListQuerySchema = z.object({
     .enum(['true', 'false'])
     .optional()
     .transform((v) => v === 'true'),
-  cursor: z.string().trim().max(128).optional(),
+  cursor: idParamSchema.optional(),
   page: z.coerce.number().int().min(1).max(1000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(12),
 });

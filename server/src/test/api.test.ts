@@ -1,8 +1,8 @@
 import request from 'supertest';
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { AI_VERIFICATION_DISCLAIMER } from '@lost-found/shared';
 import { createApp } from '../app';
-import type { AppConfig } from '../config/env';
+import { loadConfig, type AppConfig } from '../config/env';
 import type { DecodedTokenUser, TokenVerifier } from '../middleware/auth';
 import type { AiAnalyzer } from '../services/geminiService';
 import type { ImageStorageService } from '../services/storageService';
@@ -777,5 +777,105 @@ describe('Lost & Found Detective API', () => {
     expect(cursorPage2.status).toBe(200);
     expect(cursorPage2.body.items).toHaveLength(1);
     expect(cursorPage2.body.items[0].id).not.toBe(cursorPage1.body.items[0].id);
+
+    // Malformed cursor parameter rejected cleanly by idParamSchema
+    const badCursor = await request(app).get('/api/items?cursor=bad/../../path');
+    expect(badCursor.status).toBe(400);
+
+    // Admin item update, admin matches listing, and admin item delete audit trail
+    const adminMatches = await request(app)
+      .get('/api/admin/matches')
+      .set('Authorization', 'Bearer token-admin');
+    expect(adminMatches.status).toBe(200);
+
+    const adminPatch = await request(app)
+      .patch(`/api/admin/items/${extraLost.body.item.id}`)
+      .set('Authorization', 'Bearer token-admin')
+      .send({ status: 'archived' });
+    expect(adminPatch.status).toBe(200);
+    expect(adminPatch.body.item.status).toBe('archived');
+
+    const adminDel = await request(app)
+      .delete(`/api/admin/items/${extraLost.body.item.id}`)
+      .set('Authorization', 'Bearer token-admin');
+    expect(adminDel.status).toBe(200);
+    expect(adminDel.body.success).toBe(true);
+  });
+
+  it('cleans up uploaded storage image if Firestore item persistence fails and exposes strict /health/ready', async () => {
+    const deleteSpy = vi.fn().mockResolvedValue(undefined);
+    const spyStorage = {
+      isConfigured: () => true,
+      uploadItemImage: vi.fn().mockResolvedValue({
+        imageUrl: 'https://firebasestorage.googleapis.com/v0/b/test/o/orphan.png',
+        storagePath: 'items/lost/orphan/test.png',
+      }),
+      deleteItemImage: deleteSpy,
+    };
+
+    const failingStore = new InMemoryDataStore();
+    failingStore.createItem = vi
+      .fn()
+      .mockRejectedValue(new Error('Simulated Firestore write outage'));
+
+    const isolatedApp = createApp({
+      config: {
+        ...loadConfig(),
+        geminiApiKey: 'mock-test-key',
+        firebaseProjectId: 'demo-lost-found',
+        firebaseStorageBucket: 'demo-lost-found.firebasestorage.app',
+        viteFirebaseProjectId: 'demo-lost-found',
+        viteFirebaseStorageBucket: 'demo-lost-found.firebasestorage.app',
+        adminEmails: new Set(['admin@example.com']),
+      },
+      store: failingStore,
+      verifier: new TestTokenVerifier(),
+      ai: new TestAiAnalyzer(),
+      storage: spyStorage,
+      disableRateLimit: true,
+    });
+
+    // /health/ready returns 200 when injected dependencies & project/bucket parity pass
+    const readyRes = await request(isolatedApp).get('/health/ready');
+    expect(readyRes.status).toBe(200);
+    expect(readyRes.body.diagnostics.overallReady).toBe(true);
+
+    // /health/ready returns 503 when Firebase integrations are unconfigured
+    const unreadyApp = createApp({
+      config: {
+        ...loadConfig(),
+        firebaseProjectId: 'your-firebase-project-id',
+        firebaseStorageBucket: 'your-firebase-project-id.firebasestorage.app',
+        firebaseServiceAccountJson: '',
+      },
+      disableRateLimit: true,
+    });
+    const unreadyRes = await request(unreadyApp).get('/health/ready');
+    expect(unreadyRes.status).toBe(503);
+    expect(unreadyRes.body.diagnostics.overallReady).toBe(false);
+
+    const res = await request(isolatedApp)
+      .post('/api/items')
+      .set('Authorization', 'Bearer token-lost-user')
+      .field(
+        'payload',
+        JSON.stringify({
+          type: 'lost',
+          itemName: 'Orphan Prevention Check',
+          category: 'Keys',
+          description: 'Testing rollback cleanup when database write fails.',
+          identifyingCharacteristics: 'Silver keychain',
+          eventDateTime: '2026-12-09T11:00:00.000Z',
+          location: { areaLabel: 'North Gate' },
+          contactPreference: 'in_app_only',
+        })
+      )
+      .attach('image', VALID_PNG_BUFFER, {
+        filename: 'keys.png',
+        contentType: 'image/png',
+      });
+
+    expect(res.status).toBe(500);
+    expect(deleteSpy).toHaveBeenCalledWith('items/lost/orphan/test.png');
   });
 });
